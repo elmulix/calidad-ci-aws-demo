@@ -50,3 +50,30 @@ def precio_final(precio, cantidad=1, cupon=None):
     descuento = min(descuento_cupon(cupon) + descuento_volumen(cantidad), DESCUENTO_MAXIMO)
     subtotal = unitario * cantidad * (1 - descuento / 100)
     return round(subtotal * (1 + IVA), 2)
+
+
+# Meses sin intereses: plazo -> monto mínimo de compra (MXN)
+PLAZOS_MSI = {3: 0, 6: 1500, 12: 3000}
+
+
+def meses_sin_intereses(precio, meses, cantidad=1, cupon=None):
+    """Mensualidad para pagos a meses sin intereses."""
+    if meses not in PLAZOS_MSI:
+        raise ValueError("Plazo no disponible")
+    total = precio_final(precio, cantidad, cupon)
+    minimo = PLAZOS_MSI[meses]
+    if total < minimo:
+        raise ValueError(f"{meses} MSI desde {minimo} MXN")
+    return round(total / meses, 2)
+
+
+def tabla_pagos(precio, meses, cantidad=1, cupon=None):
+    """Calendario de pagos: el último pago absorbe el redondeo."""
+    mensualidad = meses_sin_intereses(precio, meses, cantidad, cupon)
+    total = precio_final(precio, cantidad, cupon)
+    pagos = [mensualidad] * (meses - 1)
+    pagos.append(round(total - sum(pagos), 2))
+    return [
+        {"pago": numero, "monto": monto}
+        for numero, monto in enumerate(pagos, start=1)
+    ]
