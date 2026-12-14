@@ -5,7 +5,12 @@
 #
 # aws cloudformation deploy --stack-name calidad-ci-aws-demo \
 #   --template-file infra/bootstrap.yml --capabilities CAPABILITY_NAMED_IAM \
-#   --parameter-overrides GitHubRepo=TU_USUARIO/calidad-ci-aws-demo
+#   --parameter-overrides GitHubRepo=TU_USUARIO/calidad-ci-aws-demo \
+#       GitHubOwnerId=ID_USUARIO GitHubRepoId=ID_REPO
+#
+# IDs (repos creados desde el 15-jul-2026 usan "sub" inmutable con IDs):
+#   curl -s https://api.github.com/repos/TU_USUARIO/calidad-ci-aws-demo | grep -m2 '"id"'
+#   (el primero es el del repositorio; el del usuario aparece en "owner")
 AWSTemplateFormatVersion: "2010-09-09"
 Description: Demo Tema 6 - GitHub Actions + OIDC + Lambda
 
@@ -13,6 +18,14 @@ Parameters:
   GitHubRepo:
     Type: String
     Description: "usuario/repositorio en GitHub, p. ej. elmulix/calidad-ci-aws-demo"
+  GitHubOwnerId:
+    Type: String
+    Default: ""
+    Description: "ID numérico del usuario u organización (owner.id en la API de GitHub)"
+  GitHubRepoId:
+    Type: String
+    Default: ""
+    Description: "ID numérico del repositorio (id en la API de GitHub)"
   CrearProveedorOIDC:
     Type: String
     AllowedValues: ["true", "false"]
@@ -24,6 +37,7 @@ Parameters:
 
 Conditions:
   CrearOIDC: !Equals [!Ref CrearProveedorOIDC, "true"]
+  SubInmutable: !Not [!Equals [!Ref GitHubRepoId, ""]]
 
 Resources:
   GitHubOIDC:
@@ -35,6 +49,9 @@ Resources:
 
   # Rol que asume el job "deploy". La condición "sub" es la clave de seguridad:
   # solo un workflow de ESTE repositorio y del entorno "produccion" puede usarlo.
+  # GitHub emite dos formatos de "sub" según la antigüedad del repositorio:
+  #   clásico:   repo:usuario/repo:environment:produccion
+  #   inmutable: repo:usuario@ID/repo@ID:environment:produccion  (repos desde jul-2026)
   RolDespliegue:
     Type: AWS::IAM::Role
     Properties:
@@ -49,7 +66,14 @@ Resources:
             Condition:
               StringEquals:
                 "token.actions.githubusercontent.com:aud": sts.amazonaws.com
-                "token.actions.githubusercontent.com:sub": !Sub "repo:${GitHubRepo}:environment:produccion"
+                "token.actions.githubusercontent.com:sub": !If
+                  - SubInmutable
+                  - - !Sub "repo:${GitHubRepo}:environment:produccion"
+                    - !Sub
+                      - "repo:${Owner}@${GitHubOwnerId}/${Repo}@${GitHubRepoId}:environment:produccion"
+                      - Owner: !Select [0, !Split ["/", !Ref GitHubRepo]]
+                        Repo: !Select [1, !Split ["/", !Ref GitHubRepo]]
+                  - - !Sub "repo:${GitHubRepo}:environment:produccion"
       Policies:
         - PolicyName: desplegar-lambda
           PolicyDocument:
