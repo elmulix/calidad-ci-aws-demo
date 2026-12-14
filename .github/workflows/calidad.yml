@@ -101,10 +101,10 @@ jobs:
       - name: Publicar código y versión
         run: |
           aws lambda update-function-code --function-name "$FUNCTION_NAME" \
-            --zip-file fileb://build/lambda.zip --output none   # sin ARN en el log
+            --zip-file fileb://build/lambda.zip > /dev/null   # sin ARN en el log
           aws lambda wait function-updated --function-name "$FUNCTION_NAME"
           aws lambda update-function-configuration --function-name "$FUNCTION_NAME" \
-            --environment "Variables={APP_VERSION=${GITHUB_SHA::7}}" --output none
+            --environment "Variables={APP_VERSION=${GITHUB_SHA::7}}" > /dev/null
           aws lambda wait function-updated --function-name "$FUNCTION_NAME"
       - name: Smoke test contra la URL pública
         run: |
