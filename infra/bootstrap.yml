@@ -1,0 +1,124 @@
+# Infraestructura mínima para la demo (se crea UNA vez, desde tu equipo o CloudShell):
+#   - Proveedor OIDC de GitHub en IAM (opcional, solo uno por cuenta)
+#   - Rol que GitHub Actions asume SOLO desde el entorno "produccion" de TU repositorio
+#   - Función Lambda (Python 3.13) con una Function URL pública
+#
+# aws cloudformation deploy --stack-name calidad-ci-aws-demo \
+#   --template-file infra/bootstrap.yml --capabilities CAPABILITY_NAMED_IAM \
+#   --parameter-overrides GitHubRepo=TU_USUARIO/calidad-ci-aws-demo
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Demo Tema 6 - GitHub Actions + OIDC + Lambda
+
+Parameters:
+  GitHubRepo:
+    Type: String
+    Description: "usuario/repositorio en GitHub, p. ej. elmulix/calidad-ci-aws-demo"
+  CrearProveedorOIDC:
+    Type: String
+    AllowedValues: ["true", "false"]
+    Default: "true"
+    Description: "false si tu cuenta ya tiene el proveedor token.actions.githubusercontent.com"
+  NombreFuncion:
+    Type: String
+    Default: calidad-ci-aws-demo
+
+Conditions:
+  CrearOIDC: !Equals [!Ref CrearProveedorOIDC, "true"]
+
+Resources:
+  GitHubOIDC:
+    Type: AWS::IAM::OIDCProvider
+    Condition: CrearOIDC
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+
+  # Rol que asume el job "deploy". La condición "sub" es la clave de seguridad:
+  # solo un workflow de ESTE repositorio y del entorno "produccion" puede usarlo.
+  RolDespliegue:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${NombreFuncion}-github-deploy"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Sub "arn:aws:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com"
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                "token.actions.githubusercontent.com:aud": sts.amazonaws.com
+                "token.actions.githubusercontent.com:sub": !Sub "repo:${GitHubRepo}:environment:produccion"
+      Policies:
+        - PolicyName: desplegar-lambda
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:          # mínimo privilegio: solo esta función
+              - Effect: Allow
+                Action:
+                  - lambda:UpdateFunctionCode
+                  - lambda:UpdateFunctionConfiguration
+                  - lambda:GetFunction
+                  - lambda:GetFunctionConfiguration
+                  - lambda:GetFunctionUrlConfig
+                Resource: !GetAtt Funcion.Arn
+
+  RolEjecucion:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+
+  Funcion:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Ref NombreFuncion
+      Runtime: python3.13
+      Handler: app.handler.lambda_handler
+      Role: !GetAtt RolEjecucion.Arn
+      MemorySize: 128
+      Timeout: 5
+      Environment:
+        Variables: { APP_VERSION: "bootstrap" }
+      Code:               # código provisional; el pipeline lo sustituye en el primer deploy
+        ZipFile: |
+          def lambda_handler(event, context):
+              return {"statusCode": 200, "body": '{"estado": "ok", "version": "bootstrap"}'}
+
+  UrlFuncion:
+    Type: AWS::Lambda::Url
+    Properties:
+      TargetFunctionArn: !GetAtt Funcion.Arn
+      AuthType: NONE      # pública, solo para la demo
+
+  # Una Function URL pública necesita dos permisos (requisito de AWS desde oct. 2025)
+  PermisoUrl:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref Funcion
+      Action: lambda:InvokeFunctionUrl
+      Principal: "*"
+      FunctionUrlAuthType: NONE
+  PermisoInvocar:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref Funcion
+      Action: lambda:InvokeFunction
+      Principal: "*"
+      InvokedViaFunctionUrl: true
+
+Outputs:
+  RoleArn:
+    Description: Pégalo en la variable AWS_ROLE_ARN del repositorio
+    Value: !GetAtt RolDespliegue.Arn
+  FunctionName:
+    Value: !Ref Funcion
+  FunctionUrl:
+    Value: !GetAtt UrlFuncion.FunctionUrl

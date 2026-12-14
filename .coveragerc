@@ -1,0 +1,5 @@
+# Rutas relativas en coverage.xml: SonarQube las resuelve aunque el job cambie de máquina
+[run]
+relative_files = True
+branch = True
+source = app

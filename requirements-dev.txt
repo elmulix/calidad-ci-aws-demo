@@ -1,0 +1,4 @@
+# Solo para desarrollo y CI: la Lambda no necesita dependencias externas
+pytest==9.2.0
+pytest-cov==7.1.0
+flake8==7.5.0

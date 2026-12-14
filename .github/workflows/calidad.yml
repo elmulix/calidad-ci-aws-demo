@@ -1,0 +1,115 @@
+# Pipeline de calidad continua + despliegue a AWS Lambda (Tema 6)
+#   lint -> test -> sonar (quality gate) -> deploy (solo main, con OIDC)
+name: Calidad y despliegue
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+# Mínimo privilegio: por defecto el GITHUB_TOKEN solo puede leer
+permissions:
+  contents: read
+
+env:
+  PYTHON_VERSION: "3.13"
+
+jobs:
+  # 1. Estilo y complejidad: feedback en segundos
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - run: pip install -r requirements-dev.txt
+      - name: flake8 (PEP 8 + complejidad ciclomática)
+        run: flake8 app tests        # reglas en .flake8
+
+  # 2. Pruebas + cobertura con umbral global
+  test:
+    needs: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - run: pip install -r requirements-dev.txt
+      - name: pytest con cobertura
+        run: >
+          pytest -v
+          --cov-report=xml:results/coverage.xml
+          --junit-xml=results/junit.xml
+          --cov-fail-under=80
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: informes
+          path: results/
+
+  # 3. Análisis estático en SonarQube Cloud y quality gate
+  sonar:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0             # historial completo: Sonar detecta el "código nuevo"
+      - uses: actions/download-artifact@v8
+        with:
+          name: informes
+          path: results/
+      - name: SonarQube Cloud scan + quality gate
+        uses: SonarSource/sonarqube-scan-action@v8
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        # sonar.qualitygate.wait=true (en sonar-project.properties) hace fallar
+        # este paso si el quality gate no se cumple
+
+  # 4. Despliegue continuo a AWS: solo tras merge a main
+  deploy:
+    needs: sonar
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: produccion          # el rol de AWS solo confía en este entorno
+    permissions:
+      contents: read
+      id-token: write                # necesario para pedir el token OIDC a GitHub
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      FUNCTION_NAME: ${{ vars.LAMBDA_FUNCTION }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Credenciales temporales con OIDC (sin claves de acceso guardadas)
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Empaquetar (solo el código de producción)
+        run: |
+          mkdir -p build
+          zip -r build/lambda.zip app -x '*__pycache__*'
+      - name: Publicar código y versión
+        run: |
+          aws lambda update-function-code --function-name "$FUNCTION_NAME" \
+            --zip-file fileb://build/lambda.zip
+          aws lambda wait function-updated --function-name "$FUNCTION_NAME"
+          aws lambda update-function-configuration --function-name "$FUNCTION_NAME" \
+            --environment "Variables={APP_VERSION=${GITHUB_SHA::7}}"
+          aws lambda wait function-updated --function-name "$FUNCTION_NAME"
+      - name: Smoke test contra la URL pública
+        run: |
+          URL=$(aws lambda get-function-url-config --function-name "$FUNCTION_NAME" \
+                --query FunctionUrl --output text)
+          echo "Health check: $URL"
+          curl -fsS "$URL" | tee salida.json
+          grep -q "${GITHUB_SHA::7}" salida.json        # ¿responde la versión recién desplegada?
+          curl -fsS "${URL}?precio=100&cupon=BUENFIN"
+          echo "### Desplegado ${GITHUB_SHA::7} en $URL" >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,6 @@
+# Guía de estilo del equipo (PEP 8 con dos ajustes acordados en code review)
+[flake8]
+max-line-length = 100
+# Complejidad ciclomática máxima por función (McCabe)
+max-complexity = 8
+exclude = .venv,.git,__pycache__,build

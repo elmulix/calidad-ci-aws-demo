@@ -1,0 +1,5 @@
+# Toda PR necesita la revisión de al menos un propietario del código.
+# Cambia "elmulix" por tu usuario (o por un equipo: @organizacion/equipo).
+*                    @elmulix
+/.github/workflows/  @elmulix
+/infra/              @elmulix
