@@ -77,7 +77,7 @@ jobs:
   #    (y solo si el repositorio ya tiene configurado el rol de AWS)
   deploy:
     needs: sonar
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.AWS_ROLE_ARN != ''
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.LAMBDA_FUNCTION != ''
     runs-on: ubuntu-latest
     environment: produccion          # el rol de AWS solo confía en este entorno
     permissions:
@@ -91,8 +91,9 @@ jobs:
       - name: Credenciales temporales con OIDC (sin claves de acceso guardadas)
         uses: aws-actions/configure-aws-credentials@v6
         with:
-          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}   # como secreto: GitHub lo enmascara en los logs
           aws-region: ${{ env.AWS_REGION }}
+          mask-aws-account-id: true                      # oculta el ID de cuenta en la salida
       - name: Empaquetar (solo el código de producción)
         run: |
           mkdir -p build
@@ -100,17 +101,17 @@ jobs:
       - name: Publicar código y versión
         run: |
           aws lambda update-function-code --function-name "$FUNCTION_NAME" \
-            --zip-file fileb://build/lambda.zip
+            --zip-file fileb://build/lambda.zip --output none   # sin ARN en el log
           aws lambda wait function-updated --function-name "$FUNCTION_NAME"
           aws lambda update-function-configuration --function-name "$FUNCTION_NAME" \
-            --environment "Variables={APP_VERSION=${GITHUB_SHA::7}}"
+            --environment "Variables={APP_VERSION=${GITHUB_SHA::7}}" --output none
           aws lambda wait function-updated --function-name "$FUNCTION_NAME"
       - name: Smoke test contra la URL pública
         run: |
           URL=$(aws lambda get-function-url-config --function-name "$FUNCTION_NAME" \
                 --query FunctionUrl --output text)
-          echo "Health check: $URL"
+          echo "::add-mask::$URL"                        # la URL no aparece en el log público
           curl -fsS "$URL" | tee salida.json
           grep -q "${GITHUB_SHA::7}" salida.json        # ¿responde la versión recién desplegada?
           curl -fsS "${URL}?precio=100&cupon=BUENFIN"
-          echo "### Desplegado ${GITHUB_SHA::7} en $URL" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Desplegado ${GITHUB_SHA::7} en AWS Lambda" >> "$GITHUB_STEP_SUMMARY"
