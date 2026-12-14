@@ -140,7 +140,7 @@ Resources:
 
 Outputs:
   RoleArn:
-    Description: Pégalo en la variable AWS_ROLE_ARN del repositorio
+    Description: Pégalo en el secreto AWS_ROLE_ARN del repositorio
     Value: !GetAtt RolDespliegue.Arn
   FunctionName:
     Value: !Ref Funcion
