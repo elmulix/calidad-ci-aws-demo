@@ -55,7 +55,9 @@ pytest                     # 26 pruebas, 100 % de cobertura (líneas y ramas)
 
 La guía completa de configuración (SonarQube Cloud, AWS y GitHub) está en las instrucciones del alumno.
 
-> En este repositorio la rama `demo-gate-rojo` añade los «meses sin intereses» **sin pruebas**: `pytest` pasa (cobertura global > 80 %), pero el **quality gate** falla por la cobertura del código nuevo.
+> La rama `demo-gate-rojo` (PR #1) añade los «meses sin intereses» y un calendario de pagos con **pruebas incompletas**: `pytest` pasa (cobertura global 87 %), pero el **quality gate** falla por la cobertura del código nuevo.
+>
+> Ojo: SonarQube Cloud ignora las condiciones de cobertura y duplicación si el código nuevo tiene **menos de 20 líneas**. Por eso la PR de la demo añade algo más de 40.
 
 ---
 Material docente · UNIR. GitHub Actions, SonarQube Cloud y AWS son herramientas externas al temario base; versiones verificadas en diciembre de 2026.
