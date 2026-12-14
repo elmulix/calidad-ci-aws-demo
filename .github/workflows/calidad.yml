@@ -74,9 +74,10 @@ jobs:
         # este paso si el quality gate no se cumple
 
   # 4. Despliegue continuo a AWS: solo tras merge a main
+  #    (y solo si el repositorio ya tiene configurado el rol de AWS)
   deploy:
     needs: sonar
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.AWS_ROLE_ARN != ''
     runs-on: ubuntu-latest
     environment: produccion          # el rol de AWS solo confía en este entorno
     permissions:
