@@ -44,3 +44,14 @@ def test_precio_final_respeta_tope():
 def test_precio_final_cantidad_invalida():
     with pytest.raises(ValueError):
         precios.precio_final(100, 0)
+
+
+def test_meses_sin_intereses_tres():
+    # Solo se prueba el caso feliz: el resto del código nuevo queda sin cubrir
+    assert precios.meses_sin_intereses(300, 3) == 116.0
+
+
+def test_tabla_pagos_suma_el_total():
+    pagos = precios.tabla_pagos(100, 3)
+    assert len(pagos) == 3
+    assert round(sum(p["monto"] for p in pagos), 2) == 116.0
